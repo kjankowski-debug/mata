@@ -1,6 +1,8 @@
 // Apka działa bez internetu: najpierw sieć (świeża wersja), potem kopia z telefonu.
-const C = 'mata-2', CORE = ['./', 'index.html', 'style.css', 'figure.js', 'data.js', 'app.js', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-180.png'];
-self.addEventListener('install', e => e.waitUntil(caches.open(C).then(c => c.addAll(CORE)).then(() => self.skipWaiting())));
+const C = 'mata-3', CORE = ['./', 'index.html', 'style.css', 'figure.js', 'data.js', 'app.js', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-180.png'];
+const FONT = 'https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Gabarito:wght@600;700;800&display=swap';
+const fonts = async c => { const r = await fetch(FONT), t = await r.clone().text(); await c.put(FONT, r); await c.addAll([...new Set([...t.matchAll(/url\((https:[^)]+)\)/g)].map(m => m[1]))]); };
+self.addEventListener('install', e => e.waitUntil(caches.open(C).then(c => c.addAll(CORE).then(() => fonts(c).catch(() => {}))).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x.startsWith('mata-') && x !== C).map(x => caches.delete(x)))).then(() => self.clients.claim())));
 self.addEventListener('fetch', e => {
   const u = new URL(e.request.url), font = /^fonts\.(googleapis|gstatic)\.com$/.test(u.hostname);
