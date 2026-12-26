@@ -58,14 +58,29 @@
 
   // ---------- animacja ----------
   const still = matchMedia('(prefers-reduced-motion: reduce)');
-  const fig = (e, live, flip) => `<svg class="fig" viewBox="${Fig.box ? Fig.box(e, live) : '0 -20 320 226'}" preserveAspectRatio="xMidYMax meet" role="img" aria-label="${esc(e.n)}" ${live ? `data-live="${e.id}"` : ''} ${flip ? 'data-flip' : ''}>${wrapFlip(Fig.svg(e, Fig.key(e)), flip)}</svg>`;
-  const wrapFlip = (s, f) => f ? `<g transform="translate(320 0) scale(-1 1)">${s}</g>` : s;
-  let t0 = performance.now(), last = 0, force = false, halt = false;
+  for (const e of EX) e.anim = POZY[e.id];
+  const fig = (e, live, flip) => no3d ? (live ? '<p class="nofig">Ta przeglądarka nie pokaże animacji. Ruch jest rozpisany w opisie ćwiczenia i na filmie.</p>' : '') : `<canvas class="fig" role="img" aria-label="${esc(e.n)}" data-ex="${e.id}" ${live ? 'data-live' : ''} ${flip ? 'data-flip' : ''}></canvas>`;
+  let t0 = performance.now(), last = 0, force = false, halt = false, haltAt = 0, no3d = false, ready3d = false, scale = 1, slow = 0;
+  const pause = on => { if (on && !halt) haltAt = performance.now(); if (!on && halt) t0 += performance.now() - haltAt; halt = on; };
+  function paint(c, now) { // rysuje postać na płótnie w jego rzeczywistym rozmiarze
+    const live = 'live' in c.dataset, e = EXM[c.dataset.ex], k = Math.max(live ? 1.5 : 2, Math.min(2, devicePixelRatio || 1)) * (live ? scale : 1), w = Math.round(c.clientWidth * k), h = Math.round(c.clientHeight * k); if (!ready3d || !w || !h) return;
+    if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
+    Fig3.draw(c, e, live && (!still.matches || force) ? Math.max(0, (halt ? haltAt : now) - t0) / 1000 + (P ? 0 : Fig3.key(e)) : Fig3.key(e), 'flip' in c.dataset);
+  }
+  const seen = new IntersectionObserver(l => l.forEach(x => { if (x.isIntersecting) { seen.unobserve(x.target); queue.push(x.target); } }), { rootMargin: '400px' });
+  const size = new ResizeObserver(l => l.forEach(x => { const c = x.target; if (!c.isConnected) return size.unobserve(c); if ('live' in c.dataset) paint(c, performance.now()); else if (c.width !== 300 || c.dataset.ok) queue.push(c); }));
+  const queue = [], adopt = c => { if (c.dataset.on) return; c.dataset.on = 1; size.observe(c); 'live' in c.dataset ? paint(c, performance.now()) : seen.observe(c); };
+  new MutationObserver(() => document.querySelectorAll('canvas.fig:not([data-on])').forEach(adopt)).observe(document.body, { childList: true, subtree: true });
   (function loop(now) {
-    requestAnimationFrame(loop);
-    if (now - last < 30 || halt || (still.matches && !force)) return; last = now;
-    document.querySelectorAll('svg[data-live]').forEach(v => { if (v.getBoundingClientRect().bottom > 0) v.innerHTML = wrapFlip(Fig.svg(EXM[v.dataset.live], (now - t0) / 1000), v.hasAttribute('data-flip')); });
+    requestAnimationFrame(loop); if (!ready3d) return;
+    for (let n = 0; queue.length && n < 3; n++) { const c = queue.shift(); if (c.isConnected) { c.dataset.ok = 1; paint(c, now); } else n--; }
+    const dt = now - last; if (dt < 14 || halt || (still.matches && !force)) return; last = now; let any = false;
+    document.querySelectorAll('canvas[data-live]').forEach(c => { const r = c.getBoundingClientRect(); if (r.bottom > 0 && r.top < innerHeight) { any = true; paint(c, now); } });
+    if (any && dt < 200) { slow = Math.max(0, slow + (dt > 27 ? 1 : -.5)); if (slow > 40 && scale > .5) { scale -= .25; slow = 0; } } // słabszy sprzęt: mniej pikseli zamiast klatkowania
   })(t0);
+  const redraw = () => document.querySelectorAll('canvas.fig').forEach(c => 'live' in c.dataset ? paint(c, performance.now()) : c.dataset.ok && queue.push(c));
+  Fig3.onRestore(redraw);
+  Fig3.load().then(ok => { if (ok) { ready3d = true; redraw(); } else { no3d = true; if (P) draw(); else render(true); } });
 
   // ---------- nawigacja ----------
   const NAV = [['dzis', 'Dziś', 'day'], ['plany', 'Plany', 'plan'], ['cwiczenia', 'Ćwiczenia', 'ex'], ['tv', 'Na TV', 'tv'], ['postepy', 'Postępy', 'up']];
@@ -217,7 +232,7 @@
     if (ph === 'prep' && e.mode === 'reps') P.ph = 'work';
     if (P.ph === 'work') P.v = n.t;
     if (ph === 'prep') say(e.n + (n.side === 1 ? ', druga strona' : ''));
-    P.end = Date.now() + P.left * 1000; P.beep = 9; t0 = performance.now(); halt = false; keep(); draw();
+    P.end = Date.now() + P.left * 1000; P.beep = 9; halt = false; t0 = performance.now(); keep(); draw();
   }
   function step() {
     if (!P) return; const now = Date.now(); if (P.run) P.sec += Math.min(90, (now - P.at) / 1000); P.at = now;
@@ -291,7 +306,7 @@
       const u = URL.createObjectURL(new Blob([JSON.stringify(S)], { type: 'application/json' })), a = document.createElement('a'); a.href = u; a.download = n; a.click(); setTimeout(() => URL.revokeObjectURL(u), 5000); render(true); },
     wipe: b => { if (b.dataset.y) { S = blank(); save(); localStorage.removeItem(RUN); location.hash = 'dzis'; return toast('Dane usunięte.'); } b.dataset.y = 1; b.textContent = 'Na pewno? Tego nie da się cofnąć. Dotknij jeszcze raz'; },
     quit: () => { if (!Object.keys(P.log).length) return quit(); end(); }, how: () => { P.how = !P.how; draw(); $('#player .hb')?.focus({ preventScroll: true }); }, snd: () => { S.sound = !S.sound; save(); draw(); }, yt: () => { if (P.run && (P.ph !== 'work' || E().mode === 'time')) A.pp(); },
-    pp: () => { P.run = !P.run; halt = !P.run; if (P.run) P.end = Date.now() + P.left * 1000; keep(); draw(); }, ok: () => fin(), skip: () => skip(1), prev: () => skip(P.ph === 'work' && P.st[P.i].t - P.left > 3 && E().mode === 'time' ? 0 : -1),
+    pp: () => { P.run = !P.run; pause(!P.run); if (P.run) P.end = Date.now() + P.left * 1000; keep(); draw(); }, ok: () => fin(), skip: () => skip(1), prev: () => skip(P.ph === 'work' && P.st[P.i].t - P.left > 3 && E().mode === 'time' ? 0 : -1),
     v: b => { P.v = Math.max(0, P.v + +b.dataset.v); $('#reps').textContent = P.v; }, feel: b => { P.note = $('#note').value; P.feel = b.dataset.v; b.parentElement.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b)); },
     bad: b => { const v = b.dataset.v, i = P.bad.indexOf(v); i < 0 ? P.bad.push(v) : P.bad.splice(i, 1); b.setAttribute('aria-pressed', i < 0); }, save: () => store()
   };
